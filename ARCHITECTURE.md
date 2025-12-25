@@ -1,0 +1,355 @@
+# Campus Companion - System Architecture
+
+## 🏗️ High-Level Architecture
+
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                         CLIENT LAYER                            │
+│  ┌──────────────────────────────────────────────────────────┐   │
+│  │              React Frontend (Port 3000)                  │   │
+│  │                                                          │   │
+│  │  ├── Login/Register         ├── Student Dashboard        │   │
+│  │  ├── Event Management       ├── Faculty Dashboard        │   │
+│  │  ├── Assignment Portal      ├── Club Admin Dashboard     │   │
+│  │  ├── Certificate Viewer     └── College Admin Dashboard  │   │
+│  │                                                          │   │
+│  │  Components: Material-UI, React Router, Axios            │   │
+│  └──────────────────────────────────────────────────────────┘   │
+└─────────────────────────────────────────────────────────────────┘
+                              ↕ HTTP/HTTPS (REST API)
+┌─────────────────────────────────────────────────────────────────┐
+│                        SERVER LAYER                             │
+│  ┌──────────────────────────────────────────────────────────┐   │
+│  │           Express.js Backend (Port 5000)                 │   │
+│  │                                                          │   │
+│  │  API Routes                 Middleware                   │   │
+│  │  ├── /auth          →       ├── Authentication (JWT)     │   │
+│  │  ├── /users         →       ├── Role Check (RBAC)        │   │
+│  │  ├── /events        →       └── Error Handler            │   │
+│  │  ├── /assignments                                        │   │
+│  │  ├── /certificates          Business Logic               │   │
+│  │  ├── /badges        →       ├── ID Generation            │   │
+│  │  └── /blockchain    →       ├── WhatsApp Service         │   │
+│  │                             └── Blockchain Integration   │   │
+│  └──────────────────────────────────────────────────────────┘   │
+└─────────────────────────────────────────────────────────────────┘
+                    ↕                               ↕
+         ┌─────────────────┐           ┌──────────────────────┐
+         │   DATABASE      │           │   BLOCKCHAIN LAYER   │
+         │                 │           │                      │
+         │    MongoDB      │           │  Polygon Network     │
+         │                 │           │  (Mumbai Testnet)    │
+         │  Collections:   │           │                      │
+         │  • users        │           │  Smart Contracts:    │
+         │  • events       │           │  • StudentId.sol     │
+         │  • assignments  │           │  • Certificate.sol   │
+         │  • certificates │           │  • Badge.sol         │
+         │  • badges       │           │                      │
+         │  • clubs        │           │  Standards:          │
+         │  • departments  │           │  • ERC-721 (NFT)     │
+         └─────────────────┘           └──────────────────────┘
+                                                    ↕
+                                       ┌──────────────────────┐
+                                       │  EXTERNAL SERVICES   │
+                                       │                      │
+                                       │  WhatsApp Business   │
+                                       │  API (Notifications) │
+                                       └──────────────────────┘
+```
+
+## 🔄 User Flow Diagrams
+
+### Student Registration & Approval Flow
+
+```
+Student                  Backend                Admin              Blockchain
+   │                       │                      │                    │
+   ├──1. Register─────────→│                      │                    │
+   │   (POST /auth/        │                      │                    │
+   │    register)          │                      │                    │
+   │                       │                      │                    │
+   │                       ├──2. Save to DB──────→│                    │
+   │                       │   (status: pending)  │                    │
+   │                       │                      │                    │
+   │←──3. Awaiting────────┤                       │                    │
+   │    approval           │                      │                    │
+   │                       │                      │                    │
+   │                       │   4. View pending ──→│                    │
+   │                       │←─────────────────────┤                    │
+   │                       │                      │                    │
+   │                       │   5. Approve ────────┤                    │
+   │                       │   (PUT /users/       │                    │
+   │                       │    :id/approve)      │                    │
+   │                       │                      │                    │
+   │                       ├──6. Generate ID──────────→ Mint NFT      │
+   │                       │   (2301CS0001)       │        │           │
+   │                       │                      │        │           │
+   │                       │←──7. Tx Hash─────────────────┘           │
+   │                       │                      │                    │
+   │                       ├──8. Update DB────────┤                    │
+   │                       │   (blockchainId)     │                    │
+   │                       │                      │                    │
+   │                       ├──9. Email────────→   │                    │
+   │←─────────────────────┤    Notification       │                    │
+   │  "Approved! ID:       │                      │                    │
+   │   2301CS0001"         │                      │                    │
+   │                       │                      │                    │
+   ├─10. Login────────────→│                      │                    │
+   │                       │                      │                    │
+   │←─11. Dashboard────────┤                      │                    │
+   │     Access            │                      │                    │
+```
+
+### Certificate Issuance Flow
+
+```
+Club Admin          Backend              Blockchain          WhatsApp
+     │                 │                     │                  │
+     ├─1. Issue────────→│                     │                  │
+     │   Certificate    │                     │                  │
+     │   (POST /        │                     │                  │
+     │    certificates) │                     │                  │
+     │                  │                     │                  │
+     │                  ├─2. Mint NFT────────→│                  │
+     │                  │   Certificate       │                  │
+     │                  │                     │                  │
+     │                  │←─3. Token ID────────┤                  │
+     │                  │   + Tx Hash         │                  │
+     │                  │                     │                  │
+     │                  ├─4. Save to DB───────┤                  │
+     │                  │   (with blockchain  │                  │
+     │                  │    reference)       │                  │
+     │                  │                     │                  │
+     │                  ├─5. Notify──────────────────────────────→│
+     │                  │   Student           │                  │
+     │                  │                     │                  │
+     │←─6. Success──────┤                     │                  │
+     │   + Verification │                     │                  │
+     │     URL          │                     │                  │
+```
+
+## 📊 Data Flow Architecture
+
+### Authentication Flow
+
+```
+┌─────────────┐
+│   Browser   │
+└──────┬──────┘
+       │ 1. POST /auth/login
+       │    { email, password }
+       ↓
+┌─────────────────────┐
+│   Auth Middleware   │
+│                     │
+│  1. Validate input  │
+│  2. Find user in DB │
+│  3. Compare password│
+│  4. Generate JWT    │
+└──────┬──────────────┘
+       │ 2. Return
+       │    { token, user }
+       ↓
+┌─────────────┐
+│   Browser   │
+│             │
+│  Store JWT  │
+│  in localStorage
+└─────────────┘
+       │
+       │ 3. All subsequent requests
+       │    Authorization: Bearer <token>
+       ↓
+┌─────────────────────┐
+│  Protected Routes   │
+│                     │
+│  1. Verify JWT      │
+│  2. Extract user    │
+│  3. Check role      │
+│  4. Process request │
+└─────────────────────┘
+```
+
+### Blockchain Integration
+
+```
+┌──────────────┐
+│   Backend    │
+│   Server     │
+└──────┬───────┘
+       │
+       │ 1. Initialize
+       ↓
+┌─────────────────────────┐
+│  Blockchain Config      │
+│                         │
+│  const provider = new   │
+│  ethers.JsonRpcProvider │
+│  (POLYGON_RPC_URL)      │
+│                         │
+│  const wallet = new     │
+│  ethers.Wallet(key)     │
+│                         │
+│  const contract = new   │
+│  ethers.Contract(...)   │
+└──────┬──────────────────┘
+       │
+       │ 2. Smart Contract Interaction
+       ↓
+┌─────────────────────────┐
+│   Polygon Network       │
+│   (Mumbai Testnet)      │
+│                         │
+│  ┌──────────────────┐   │
+│  │  StudentId.sol   │   │
+│  │  - mintStudentId │   │
+│  │  - getStudent    │   │
+│  │  - verifyId      │   │
+│  └──────────────────┘   │
+│                         │
+│  ┌──────────────────┐   │
+│  │ Certificate.sol  │   │
+│  │ - issueCert      │   │
+│  │ - verifyCert     │   │
+│  └──────────────────┘   │
+│                         │
+│  ┌──────────────────┐   │
+│  │   Badge.sol      │   │
+│  │ - issueBadge     │   │
+│  │ - getBadges      │   │
+│  └──────────────────┘   │
+└─────────────────────────┘
+```
+
+## 🔐 Security Architecture
+
+```
+┌─────────────────────────────────────────┐
+│           Security Layers               │
+│                                         │
+│  1. Frontend                            │
+│     ├── Input Validation               │
+│     ├── XSS Protection                  │
+│     └── HTTPS Only                      │
+│                                         │
+│  2. Network                             │
+│     ├── CORS Configuration             │
+│     ├── Rate Limiting (planned)         │
+│     └── DDoS Protection                 │
+│                                         │
+│  3. Backend                             │
+│     ├── JWT Authentication              │
+│     ├── Password Hashing (bcrypt)       │
+│     ├── Role-Based Access Control       │
+│     ├── Input Validation                │
+│     └── SQL Injection Prevention        │
+│                                         │
+│  4. Database                            │
+│     ├── MongoDB Authentication          │
+│     ├── Encrypted Connections           │
+│     └── Regular Backups                 │
+│                                         │
+│  5. Blockchain                          │
+│     ├── Private Key Security            │
+│     ├── Smart Contract Auditing         │
+│     ├── Immutable Records               │
+│     └── Public Verification             │
+└─────────────────────────────────────────┘
+```
+
+## 🗃️ Database Schema Relationships
+
+```
+┌──────────────┐
+│    User      │
+│              │
+│ • _id        │
+│ • name       │──────┐
+│ • email      │      │
+│ • role       │      │ 1:N
+│ • blockchain │      │
+│   Id         │      ↓
+└──────────────┘  ┌──────────────┐
+       │          │   Event      │
+       │          │              │
+       │ 1:N      │ • organizer  │
+       │          │ • title      │
+       ↓          │ • date       │
+┌──────────────┐  └──────────────┘
+│ Certificate  │
+│              │      ┌──────────────┐
+│ • recipient  │──────│  Assignment  │
+│ • title      │ N:1  │              │
+│ • blockchain │      │ • faculty    │
+│   TxHash     │      │ • title      │
+└──────────────┘      │ • dueDate    │
+                      └──────────────┘
+       │
+       │ N:1
+       ↓
+┌──────────────┐
+│  Department  │
+│              │
+│ • name       │
+│ • code       │
+│ • hod        │
+└──────────────┘
+```
+
+## 🚀 Deployment Architecture
+
+```
+┌─────────────────────────────────────────────────────┐
+│                  PRODUCTION                          │
+│                                                      │
+│  ┌────────────────┐         ┌─────────────────┐    │
+│  │   Frontend     │         │    Backend      │    │
+│  │                │         │                 │    │
+│  │   Vercel/      │         │   Heroku/       │    │
+│  │   Netlify      │────────→│   Railway       │    │
+│  │                │  API    │                 │    │
+│  │   React SPA    │  calls  │   Node.js       │    │
+│  └────────────────┘         └────────┬────────┘    │
+│         ↑                            │              │
+│         │                            ↓              │
+│         │                   ┌─────────────────┐    │
+│     Users                   │  MongoDB Atlas  │    │
+│                             │                 │    │
+│                             │  Cloud Database │    │
+│                             └─────────────────┘    │
+│                                     │              │
+│                                     ↓              │
+│                            ┌─────────────────┐    │
+│                            │  Polygon        │    │
+│                            │  Mainnet        │    │
+│                            │                 │    │
+│                            │  Smart Contracts│    │
+│                            └─────────────────┘    │
+└─────────────────────────────────────────────────────┘
+```
+
+## 📱 Mobile-First Responsive Design
+
+```
+┌──────────────┐  ┌────────────────┐  ┌─────────────────────┐
+│   Mobile     │  │    Tablet      │  │      Desktop        │
+│  (< 600px)   │  │  (600-960px)   │  │     (> 960px)       │
+│              │  │                │  │                     │
+│  Single      │  │  2 Columns     │  │  3 Columns          │
+│  Column      │  │                │  │                     │
+│              │  │  ┌────┬────┐   │  │  ┌────┬────┬────┐  │
+│  ┌────┐     │  │  │    │    │   │  │  │    │    │    │  │
+│  │    │     │  │  │    │    │   │  │  │    │    │    │  │
+│  ├────┤     │  │  ├────┼────┤   │  │  ├────┼────┼────┤  │
+│  │    │     │  │  │    │    │   │  │  │    │    │    │  │
+│  └────┘     │  │  └────┴────┘   │  │  └────┴────┴────┘  │
+└──────────────┘  └────────────────┘  └─────────────────────┘
+
+         Material-UI Responsive Grid System
+```
+
+---
+
+**Architecture Version**: 1.0
+**Last Updated**: December 2024
+**Framework**: MERN + Web3
